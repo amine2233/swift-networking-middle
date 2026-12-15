@@ -66,16 +66,26 @@ struct QueryParameters: RequestParameters {
     }
 
     func apply(urlRequest: URLRequest) -> URLRequest {
-        var request = urlRequest
-        guard let url = request.url else { return urlRequest }
-        guard var urlComponents = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            return urlRequest
-        }
+        urlRequest.appendingQuery(query.map { (key: $0.key, value: $0.value) })
+    }
+}
 
-        var items = urlComponents.queryItems ?? []
-        items.append(contentsOf: query.map { URLQueryItem(name: $0.key, value: $0.value) })
-        urlComponents.queryItems = items
-        request.url = urlComponents.url
+extension URLRequest {
+    /// Appends the pairs to the query of the URL, keeping the existing query untouched.
+    ///
+    /// New pairs are strictly percent-encoded (`&`, `=`, `+`, `#`… are escaped, so a `+` is not read as a
+    /// space by the server) and sorted by name for a deterministic URL.
+    func appendingQuery(_ pairs: [(key: String, value: String)]) -> URLRequest {
+        guard !pairs.isEmpty, let url, var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else { return self }
+
+        let existing = components.percentEncodedQuery.flatMap { $0.isEmpty ? nil : $0 }
+        components.percentEncodedQuery = [existing, pairs.urlEncodedQuery]
+            .compactMap { $0 }
+            .joined(separator: "&")
+
+        var request = self
+        request.url = components.url ?? url
         return request
     }
 }
@@ -96,18 +106,8 @@ struct QueryParametersEncodable: RequestParameters {
     }
 
     func apply(urlRequest: URLRequest) throws -> URLRequest {
-        var request = urlRequest
-        guard let url = request.url else { return urlRequest }
-        guard var urlComponents = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            return urlRequest
-        }
-
-        var items = urlComponents.queryItems ?? []
         let dictionary: [String: Any] = try query.dictionary(using: encoder, options: options)
-        items.append(contentsOf: dictionary.map { URLQueryItem(name: $0.key, value: "\($0.value)") })
-        urlComponents.queryItems = items
-        request.url = urlComponents.url
-        return request
+        return urlRequest.appendingQuery(dictionary.map { (key: $0.key, value: "\($0.value)") })
     }
 }
 
