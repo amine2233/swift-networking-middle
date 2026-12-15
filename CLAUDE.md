@@ -103,6 +103,16 @@ The framework is built around several key protocols that work together:
    - Applied in reverse order (last added wraps first)
    - Use for logging, metrics, retry logic, etc.
 
+7. **Streaming** (Sources/NetworkingMiddle/Streaming/)
+   - Core defines contracts only: `NetworkStreamingService` (transport), `StreamingNetworkProvider`
+     (extends `NetworkProvider` with `stream(baseURL:request:)`), `StreamInterceptor`, `StreamResponse`
+   - `RequestModifier`s apply to streams; `Interceptor`s do not (buffered `Response`), use `StreamInterceptor`
+   - Status validation happens in the provider (`NetworkClientConfiguration.Streaming`), before the body is yielded
+   - Helpers: `lines()`, `serverSentEvents()`, `jsonLines(of:)` on any `AsyncSequence` of `Data`
+   - Infrastructure: `NetworkingMiddleURLSession.URLSessionStreamingService` (delegate based, Linux compatible)
+   - Test double: `NetworkStreamingServiceMock` in `NetworkingMiddleTesting`
+   - Create via `NetworkProviderFactory.createStreaming(...)`
+
 ### Request Flow
 
 ```
