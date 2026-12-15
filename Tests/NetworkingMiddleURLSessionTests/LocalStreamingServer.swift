@@ -213,6 +213,9 @@ final class LocalStreamingServer: @unchecked Sendable {
         }
 
         if route.failAfterChunks {
+            // Give the client time to consume the head and chunks before the RST: on Darwin a reset
+            // that races the unread head makes CFNetwork fail the task before the response is delivered.
+            usleep(200_000)
             abortConnection(fd)
             return
         }

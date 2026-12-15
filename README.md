@@ -85,3 +85,13 @@ for try await chunk in response.body { }                      // raw network chu
 - Tests: `NetworkStreamingServiceMock` (`NetworkingMiddleTesting`) replays a scripted stream.
 
 See the DocC article *Streaming* for the details.
+
+## Examples
+
+[`Examples/`](Examples) is a separate package with runnable examples on `URLSession` and on
+[AsyncHTTPClient](https://github.com/swift-server/async-http-client) (with an adapter implementing the
+library contracts): modifiers, interceptors, GET/POST, streaming.
+
+```bash
+cd Examples && swift run URLSessionExample && swift run AsyncHTTPClientExample
+```
