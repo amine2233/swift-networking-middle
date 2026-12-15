@@ -51,23 +51,42 @@ extension Array {
     }
 }
 
-/// A type that represents an array.
+/// A type that represents a dictionary.
 extension Dictionary {
-    /// Convert the dictionary to a string of key-value pairs.
+    /// Convert the dictionary to an `application/x-www-form-urlencoded` string of key-value pairs.
+    ///
+    /// Keys and values are percent-encoded (RFC 3986 unreserved characters are kept), so reserved characters
+    /// such as `&`, `=`, `+` or `#` can no longer corrupt the payload. Pairs are sorted by key so the output is
+    /// deterministic.
     ///
     /// - Returns: A string of key-value pairs.
     var keyValuePairs: String {
-        map { keyValue in
-            let key = keyValue.key
-            guard
-                let value = "\(keyValue.value)".addingPercentEncoding(
-                    withAllowedCharacters: CharacterSet.urlQueryAllowed
-                )
-            else { return "\(key)=\(keyValue.value)" }
+        map { (key: "\($0.key)", value: "\($0.value)") }
+            .urlEncodedQuery
+    }
+}
 
-            return "\(key)=\(value)"
-        }
-        .joined(separator: "&")
+extension String {
+    /// Percent-encodes the string for use as a query/form component: only RFC 3986 unreserved characters
+    /// (`A-Z a-z 0-9 - . _ ~`) are kept.
+    var urlComponentEncoded: String {
+        addingPercentEncoding(withAllowedCharacters: .urlComponentAllowed) ?? self
+    }
+}
+
+extension CharacterSet {
+    /// RFC 3986 unreserved characters.
+    static let urlComponentAllowed = CharacterSet(
+        charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~"
+    )
+}
+
+extension Sequence<(key: String, value: String)> {
+    /// `key=value` pairs joined by `&`, percent-encoded and sorted by key (then value).
+    var urlEncodedQuery: String {
+        sorted { ($0.key, $0.value) < ($1.key, $1.value) }
+            .map { "\($0.key.urlComponentEncoded)=\($0.value.urlComponentEncoded)" }
+            .joined(separator: "&")
     }
 }
 
