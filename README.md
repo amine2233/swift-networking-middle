@@ -78,6 +78,9 @@ for try await chunk in response.body { }                      // raw network chu
   `Response`): use `StreamInterceptor` / `provider.interceptStream { baseURL, request, next in … }`.
 - Cancelling the consuming `Task` (or leaving the loop) cancels the network task.
 - The body is not back-pressured by `URLSession`: consume it promptly.
+- Apple platforms: `URLSession` buffers up to 512 bytes to sniff the MIME type before delivering the
+  response head when `Content-Type` is missing or generic. Streaming endpoints should send an explicit
+  type (`text/event-stream`, `application/x-ndjson`…) or `X-Content-Type-Options: nosniff`.
 - On Linux, `import FoundationNetworking` where you use `URLSession`.
 - Tests: `NetworkStreamingServiceMock` (`NetworkingMiddleTesting`) replays a scripted stream.
 

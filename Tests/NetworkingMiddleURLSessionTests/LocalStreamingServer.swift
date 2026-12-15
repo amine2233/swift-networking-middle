@@ -182,6 +182,13 @@ final class LocalStreamingServer: @unchecked Sendable {
         var headers = "HTTP/1.1 \(route.statusCode) \(statusText(route.statusCode))\r\n"
         headers += "Transfer-Encoding: chunked\r\n"
         headers += "Connection: close\r\n"
+        // Darwin's URLSession buffers up to 512 bytes to sniff the MIME type before delivering the
+        // response head when the type is missing or generic. `nosniff` + an explicit type makes it
+        // deliver the head and each chunk immediately, like FoundationNetworking does on Linux.
+        headers += "X-Content-Type-Options: nosniff\r\n"
+        if !route.headers.keys.contains(where: { $0.lowercased() == "content-type" }) {
+            headers += "Content-Type: text/plain; charset=utf-8\r\n"
+        }
         for (name, value) in route.headers {
             headers += "\(name): \(value)\r\n"
         }
