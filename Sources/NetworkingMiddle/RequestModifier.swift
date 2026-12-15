@@ -69,3 +69,23 @@ struct RequestModifierHeader: RequestModifier {
         request = request.set(value, forHttpHeaderKey: key)
     }
 }
+
+extension RequestModifierFactory {
+    /// Creates a `RequestModifier` that applies a default timeout to every request that does not define
+    /// its own (see ``Request/timeout(_:)``).
+    ///
+    /// - Parameter seconds: The default timeout in seconds.
+    /// - Returns: A `RequestModifier`.
+    public static func defaultTimeout(_ seconds: TimeInterval) -> any RequestModifier {
+        RequestModifierDefaultTimeout(seconds: seconds)
+    }
+}
+
+struct RequestModifierDefaultTimeout: RequestModifier {
+    let seconds: TimeInterval
+
+    func modify(baseURL: String, request: inout Request) throws {
+        guard request.timeoutInterval == nil else { return }
+        request = request.timeout(seconds)
+    }
+}
