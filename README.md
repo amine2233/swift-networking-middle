@@ -16,6 +16,8 @@ dependencies: [
 targets: [
     .target(name: "App", dependencies: [
         .product(name: "NetworkingMiddle", package: "networking-middle"),
+        // Optional: URLSession implementation of the streaming contract
+        .product(name: "NetworkingMiddleURLSession", package: "networking-middle"),
     ]),
     .testTarget(name: "AppTests", dependencies: [
         .product(name: "NetworkingMiddleTesting", package: "networking-middle"),
@@ -36,3 +38,50 @@ Import in your tests code
 import NetworkingMiddleTesting
 import NetworkingMiddleMocking
 ```
+
+## Streaming
+
+`request(baseURL:request:)` buffers the whole body. To consume it progressively (Server-Sent Events,
+NDJSON, LLM token streams…) create a `StreamingNetworkProvider`. The transport is injected: the core
+module only defines the `NetworkStreamingService` contract, `NetworkingMiddleURLSession` provides the
+`URLSession` implementation (Apple platforms **and** Linux).
+
+```swift
+import NetworkingMiddle
+import NetworkingMiddleURLSession
+
+let provider = NetworkProviderFactory.createStreaming(
+    networkService: URLSession.shared,
+    streamingService: URLSessionStreamingService(),
+    modifiers: [RequestModifierFactory.bearerToken(token: token)],           // also applied to streams
+    streamInterceptors: [StreamInterceptorFactory.logger { print($0) }]      // streaming counterpart of Interceptor
+)
+
+let response = try await provider.stream(
+    baseURL: "https://api.example.com",
+    request: RequestFactory.create(path: "/events", method: .get)
+)
+// `response.statusCode` / `response.headers` are available here; a non-2xx status has already thrown
+// `NetworkStreamError.unacceptableStatusCode(_:body:)` and nothing was streamed.
+
+for try await event in response.serverSentEvents() {   // event, data (multi-line), id, retry
+    print(event.event, event.data)
+}
+
+struct Tick: Decodable, Sendable { let id: Int }
+for try await tick in response.jsonLines(of: Tick.self) { }   // NDJSON, instead of the loop above
+for try await line in response.lines() { }                    // raw lines
+for try await chunk in response.body { }                      // raw network chunks (Data)
+```
+
+- `RequestModifier`s apply to streamed requests; `Interceptor`s do not (they work on a fully buffered
+  `Response`): use `StreamInterceptor` / `provider.interceptStream { baseURL, request, next in … }`.
+- Cancelling the consuming `Task` (or leaving the loop) cancels the network task.
+- The body is not back-pressured by `URLSession`: consume it promptly.
+- Apple platforms: `URLSession` buffers up to 512 bytes to sniff the MIME type before delivering the
+  response head when `Content-Type` is missing or generic. Streaming endpoints should send an explicit
+  type (`text/event-stream`, `application/x-ndjson`…) or `X-Content-Type-Options: nosniff`.
+- On Linux, `import FoundationNetworking` where you use `URLSession`.
+- Tests: `NetworkStreamingServiceMock` (`NetworkingMiddleTesting`) replays a scripted stream.
+
+See the DocC article *Streaming* for the details.

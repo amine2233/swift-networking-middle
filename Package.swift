@@ -24,6 +24,10 @@ let package = Package(
         .library(
             name: "NetworkingMiddlePinning",
             targets: ["NetworkingMiddlePinning"]
+        ),
+        .library(
+            name: "NetworkingMiddleURLSession",
+            targets: ["NetworkingMiddleURLSession"]
         )
     ],
     dependencies: [
@@ -40,13 +44,15 @@ let package = Package(
         .testTarget(
             name: "NetworkingMiddleTests",
             dependencies: [
-                .target(name: "NetworkingMiddle")
+                .target(name: "NetworkingMiddle"),
+                .target(name: "NetworkingMiddleTesting")
             ]
         ),
         .target(
             name: "NetworkingMiddleTesting",
             dependencies: [
-                .target(name: "NetworkingMiddle")
+                .target(name: "NetworkingMiddle"),
+                .target(name: "AnyCodable")
             ],
             swiftSettings: [
                 .enableUpcomingFeature("InternalImportsByDefault")
@@ -69,6 +75,20 @@ let package = Package(
         ),
         .target(
             name: "AnyCodable"
+        ),
+        .target(
+            name: "NetworkingMiddleURLSession",
+            dependencies: [
+                .target(name: "NetworkingMiddle"),
+                .target(name: "AnyCodable")
+            ]
+        ),
+        .testTarget(
+            name: "NetworkingMiddleURLSessionTests",
+            dependencies: [
+                .target(name: "NetworkingMiddleURLSession"),
+                .target(name: "NetworkingMiddle")
+            ]
         ),
         .target(
             name: "NetworkingMiddlePinning",
