@@ -269,14 +269,43 @@ extension Response {
         throw APIError.unauthorized
     }
 
-    /// Validate status code
+    /// Throws ``APIError/statusCode`` when the response status code *equals* `statusCode`.
     ///
-    /// - Parameter statusCode: The status code to validate
+    /// - Parameter statusCode: The status code to reject
     /// - Returns: The `Response`
+    @available(
+        *,
+        deprecated,
+        message: "Throws when the status code is equal to the argument. Use validateStatusCode(in:) to validate against the accepted range."
+    )
     public func validate(statusCode: Int) throws -> Self {
         guard self.statusCode == statusCode else { return self }
 
         throw APIError.statusCode
+    }
+
+    /// Validates that the response succeeded: no transport error and the HTTP status code is in the accepted
+    /// range.
+    ///
+    /// Unlike ``validate()``, which only surfaces transport errors, this also fails for HTTP `4xx`/`5xx`
+    /// answers and keeps the status code and the body in the thrown ``APIError/httpStatus(statusCode:body:)``.
+    ///
+    /// ```swift
+    /// let user = try response
+    ///     .validateStatusCode()
+    ///     .decode(User.self, using: decoder)
+    /// ```
+    ///
+    /// - Parameter acceptable: The accepted status codes. Defaults to `200..<300`.
+    /// - Throws: The transport error if any, otherwise ``APIError/httpStatus(statusCode:body:)``.
+    /// - Returns: The validated `Response`.
+    @discardableResult
+    public func validateStatusCode(in acceptable: Range<Int> = 200..<300) throws -> Self {
+        try validate()
+        guard acceptable.contains(statusCode) else {
+            throw APIError.httpStatus(statusCode: statusCode, body: body)
+        }
+        return self
     }
 }
 
