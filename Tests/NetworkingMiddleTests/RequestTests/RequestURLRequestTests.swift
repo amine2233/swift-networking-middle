@@ -54,7 +54,9 @@ final class RequestURLRequestTests: XCTestCase {
         let request = RequestFactory.create(
             path: "/users",
             method: .post,
-            body: RequestBodyFactory.jsonBody(model: ["bad": Double.nan])
+            // Date is Sendable but not JSON-serializable: JSONSerialization throws a catchable error
+            // (NaN would raise an uncatchable NSInvalidArgumentException on Darwin).
+            body: RequestBodyFactory.jsonBody(model: ["when": Date()])
         )
 
         do {
