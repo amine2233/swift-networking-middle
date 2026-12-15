@@ -40,6 +40,17 @@ final class StreamingProviderTests: XCTestCase {
         XCTAssertEqual(service.requests.first?.url?.absoluteString, "https://example.com/events")
     }
 
+    func testStreamResponseCanBeBuiltFromPlainHeaders() async throws {
+        let response = StreamResponse(
+            request: URLRequest(url: URL(string: "https://example.com")!),
+            statusCode: 201,
+            headers: ["X-Request-Id": "abc"],
+            body: makeBody("x")
+        )
+        XCTAssertEqual(response.value(forHTTPHeaderField: "x-request-id"), "abc")
+        XCTAssertNil(response.value(forHTTPHeaderField: "missing"))
+    }
+
     func testRequestModifiersApplyToStreamedRequests() async throws {
         let service = NetworkStreamingServiceMock(script: [.chunk("x")])
         let provider = makeProvider(service, modifiers: [

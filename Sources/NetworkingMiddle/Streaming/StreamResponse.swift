@@ -36,6 +36,24 @@ public struct StreamResponse: Sendable {
         self.body = body
     }
 
+    /// Creates a streamed response from plain `String` headers.
+    ///
+    /// This is the initializer to use when implementing ``NetworkStreamingService`` outside of this
+    /// package: it does not require to import `AnyCodable`.
+    public init(
+        request: URLRequest,
+        statusCode: Int,
+        headers: [String: String],
+        body: AsyncThrowingStream<Data, Error>
+    ) {
+        self.init(
+            request: request,
+            statusCode: statusCode,
+            headers: headers.reduce(into: [AnyHashable: AnyCodable]()) { $0[$1.key] = AnyCodable($1.value) },
+            body: body
+        )
+    }
+
     /// `true` when ``statusCode`` is in `200..<300`.
     public var isSuccessful: Bool {
         (200 ..< 300).contains(statusCode)
