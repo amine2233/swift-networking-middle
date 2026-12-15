@@ -21,6 +21,11 @@ registration, and records every request for assertions.
 - ``MockRequestMatcher``
 - ``MockNetworkServiceError``
 
+### Connection
+
+- ``MockConnectionCondition``
+- ``MockConnectivityMonitor``
+
 ### Guides
 
 - <doc:Usage>

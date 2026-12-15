@@ -24,6 +24,11 @@ The framework for networking
 - ``StreamResponse``
 - ``StreamInterceptor``
 
+## Connectivity
+
+- ``NetworkConnectivityMonitoring``
+- ``NetworkConnectivityStatus``
+
 ## Errors
 
 - ``APIError``

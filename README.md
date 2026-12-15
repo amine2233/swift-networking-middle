@@ -119,3 +119,33 @@ XCTAssertEqual(service.requestCount, 1)
 
 A stub can return several responses in order (last one repeats), a handler, a delay, or a transport
 failure. See `MockResponse` and `MockRequestMatcher` for the full API.
+
+### Simulate the state of the connection
+
+`service.condition` is applied before the stubs and can be changed at any time during a test:
+
+```swift
+service.condition = .offline          // URLError.notConnectedToInternet
+service.condition = .timeout          // URLError.timedOut
+service.condition = .connectionLost   // URLError.networkConnectionLost
+service.condition = .dnsFailure       // URLError.cannotFindHost
+service.condition = .latency(1.5)     // stubs answer 1.5 s later
+service.condition = .flaky(failures: 2, error: .networkConnectionLost) // 2 failures, then .online
+service.condition = .online
+```
+
+### Connectivity monitoring
+
+`NetworkingMiddle` declares the `NetworkConnectivityMonitoring` protocol (`currentStatus` and an
+`AsyncStream` of `NetworkConnectivityStatus`). On Apple platforms `NWPathConnectivityMonitor` is the
+real implementation, built on `NWPathMonitor` (it is not available on Linux). In tests, use
+`MockConnectivityMonitor` and optionally link it to the mock service:
+
+```swift
+let monitor = MockConnectivityMonitor()
+let service = MockNetworkService(connectivity: monitor)
+
+monitor.goOffline()   // requests now fail with URLError.notConnectedToInternet
+monitor.goOnline()    // requests reach the stubs again
+monitor.send(.init(.satisfied, isExpensive: true)) // e.g. cellular
+```

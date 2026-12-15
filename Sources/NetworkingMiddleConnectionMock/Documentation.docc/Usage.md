@@ -79,3 +79,75 @@ Call `reset()` in `tearDown` to clear stubs and recorded requests. `removeAllStu
 
 A request that matches no stub completes with `MockNetworkServiceError.noStubMatched(method:url:)`,
 which `Response.validate()` throws.
+
+## Simulate the state of the connection
+
+Set `condition` on the service at any point of a test. It is applied before the stubs, so a request
+failed by the connection never reaches (or consumes) a stub.
+
+| Condition | Result |
+| --- | --- |
+| `.online` | Stubs answer normally (default). |
+| `.offline` | `URLError.notConnectedToInternet` |
+| `.timeout` | `URLError.timedOut` |
+| `.connectionLost` | `URLError.networkConnectionLost` |
+| `.dnsFailure` | `URLError.cannotFindHost` |
+| `.latency(seconds)` | Stubs answer, with `seconds` added to their own delay. |
+| `.flaky(failures:error:)` | The next `failures` requests fail with `error`, then `.online`. |
+
+```swift
+service.stub(.get("/users/1"), .json(#"{"id": 1}"#))
+
+service.condition = .offline
+// request fails with URLError.notConnectedToInternet
+
+service.condition = .online
+// request succeeds
+
+// A connection that recovers after two failures, to test retry logic.
+service.condition = .flaky(failures: 2)
+let provider = NetworkProviderFactory.create(
+    networkService: service,
+    interceptors: [InterceptorFactory.retry()]
+)
+```
+
+The condition is read when the task is created, and the property is thread-safe: change it while
+requests are running in parallel without extra locking. Setting `.flaky` again restarts its count;
+`reset()` does not touch the condition.
+
+## Drive connectivity from a monitor
+
+Code that reacts to connectivity depends on `NetworkConnectivityMonitoring`, declared in
+`NetworkingMiddle`. In tests, pass a `MockConnectivityMonitor` instead of the real
+`NWPathConnectivityMonitor` (Apple platforms only):
+
+```swift
+let monitor = MockConnectivityMonitor()
+let viewModel = ReachabilityViewModel(monitor: monitor)
+
+monitor.goOffline()
+// assert the offline banner is shown
+monitor.goOnline()
+monitor.send(.init(.satisfied, isExpensive: true))
+```
+
+Each `statusUpdates` call returns an independent stream that starts with the current status.
+Streams finish when the monitor is deallocated or `finish()` is called, and cancelling the
+consuming task unsubscribes it (`subscriberCount` lets a test assert it).
+
+### Link the monitor to the mock service
+
+```swift
+let monitor = MockConnectivityMonitor()
+let service = MockNetworkService(connectivity: monitor)
+
+monitor.goOffline()
+// requests fail with URLError.notConnectedToInternet
+
+monitor.goOnline()
+// requests reach the stubs again
+```
+
+Only `.unsatisfied` fails requests; `.requiresConnection` does not. The link is checked before
+`condition`, and can be set or removed later with `service.connectivity`.
