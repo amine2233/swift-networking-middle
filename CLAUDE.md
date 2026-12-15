@@ -146,6 +146,14 @@ Return Response to caller
   - Configure mocks: `MockingBird.setMockBundle(withPath:)`
   - Mock bundles use `bundle.json` format with URL matching and query parameters
 
+- **NetworkingMiddleConnectionMock**: Connection-level `NetworkService` test double
+  - `MockNetworkService` answers stubbed `MockResponse` values (status, headers, body, delay, failure)
+  - Match requests with `MockRequestMatcher` (method, path with `/*` prefix, query, headers, predicate)
+  - Stub API: `stub(_:_:)` with responses (last repeats) or a request handler
+  - Records requests (`recordedRequests`, `requestCount`, `waitForRequests(_:timeout:)`); `reset()` clears state
+  - Unmatched requests fail with `MockNetworkServiceError.noStubMatched`
+  - No URLSession registration; works on Linux
+
 ### Key Design Patterns
 
 - **Protocol-Oriented**: Everything is protocol-based for testability and flexibility

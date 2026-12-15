@@ -22,6 +22,10 @@ let package = Package(
             targets: ["NetworkingMiddleMocking"]
         ),
         .library(
+            name: "NetworkingMiddleConnectionMock",
+            targets: ["NetworkingMiddleConnectionMock"]
+        ),
+        .library(
             name: "NetworkingMiddlePinning",
             targets: ["NetworkingMiddlePinning"]
         ),
@@ -71,6 +75,19 @@ let package = Package(
                 .copy("Resources/get_arg.json"),
                 .copy("Resources/get_arg1.json"),
                 .copy("Resources/ip.json")
+            ]
+        ),
+        .target(
+            name: "NetworkingMiddleConnectionMock",
+            dependencies: [
+                .target(name: "NetworkingMiddle")
+            ]
+        ),
+        .testTarget(
+            name: "NetworkingMiddleConnectionMockTests",
+            dependencies: [
+                .target(name: "NetworkingMiddleConnectionMock"),
+                .target(name: "NetworkingMiddle")
             ]
         ),
         .target(

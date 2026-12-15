@@ -21,7 +21,8 @@ targets: [
     ]),
     .testTarget(name: "AppTests", dependencies: [
         .product(name: "NetworkingMiddleTesting", package: "networking-middle"),
-        .product(name: "NetworkingMiddleMocking", package: "networking-middle")
+        .product(name: "NetworkingMiddleMocking", package: "networking-middle"),
+        .product(name: "NetworkingMiddleConnectionMock", package: "networking-middle")
     ])
 ]
 ```
@@ -37,6 +38,7 @@ Import in your tests code
 ```swift
 import NetworkingMiddleTesting
 import NetworkingMiddleMocking
+import NetworkingMiddleConnectionMock
 ```
 
 ## Streaming
@@ -95,3 +97,25 @@ library contracts): modifiers, interceptors, GET/POST, streaming.
 ```bash
 cd Examples && swift run URLSessionExample && swift run AsyncHTTPClientExample
 ```
+
+## Mock the network connection
+
+`NetworkingMiddleConnectionMock` provides a `NetworkService` test double: stub routes, plug it into
+a `NetworkProvider`, and the whole pipeline (modifiers, interceptors, decoding) runs unchanged
+without network access.
+
+```swift
+let service = MockNetworkService()
+service.stub(.get("/users/1"), .json(#"{"id": 1}"#))
+
+let provider = NetworkProviderFactory.create(networkService: service)
+let response = try await provider.request(
+    baseURL: "https://api.example.com",
+    request: RequestFactory.create(path: "/users/1", method: .get)
+)
+let user = try response.validate().decode(User.self, using: JSONDecoder())
+XCTAssertEqual(service.requestCount, 1)
+```
+
+A stub can return several responses in order (last one repeats), a handler, a delay, or a transport
+failure. See `MockResponse` and `MockRequestMatcher` for the full API.
