@@ -6,11 +6,25 @@ import FoundationNetworking
 @testable import NetworkingMiddleURLSession
 
 final class URLSessionStreamingServiceTests: XCTestCase {
-    private let baseURL = "https://stream.test"
+    private var server: LocalStreamingServer!
+    private var baseURL: String!
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        server = try LocalStreamingServer()
+        baseURL = "http://127.0.0.1:\(server.port)"
+    }
+
+    override func tearDown() {
+        server.stop()
+        server = nil
+        super.tearDown()
+    }
 
     private func makeService() -> URLSessionStreamingService {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [StreamingStubProtocol.self]
+        configuration.timeoutIntervalForRequest = 10
+        configuration.connectionProxyDictionary = [:]
         return URLSessionStreamingService(configuration: configuration)
     }
 
@@ -27,10 +41,13 @@ final class URLSessionStreamingServiceTests: XCTestCase {
     }
 
     func testDeliversHeadThenBodyChunks() async throws {
-        StreamingStubProtocol.register(
+        let first = "{\"n\":1}\n"
+        let second = "{\"n\":2}\n{\"n"
+        let third = "\":3}\n"
+        server.register(
             .init(
                 headers: ["Content-Type": "application/x-ndjson"],
-                chunks: [Data("{\"n\":1}\n".utf8), Data("{\"n\":2}\n{\"n".utf8), Data("\":3}\n".utf8)],
+                chunks: [Data(first.utf8), Data(second.utf8), Data(third.utf8)],
                 chunkInterval: 0.02
             ),
             path: "/ndjson"
@@ -46,7 +63,7 @@ final class URLSessionStreamingServiceTests: XCTestCase {
     }
 
     func testParsesServerSentEvents() async throws {
-        StreamingStubProtocol.register(
+        server.register(
             .init(
                 headers: ["Content-Type": "text/event-stream"],
                 chunks: [Data("event: tick\ndata: 1\n\n: ka\n\nda".utf8), Data("ta: 2\n\n".utf8)]
@@ -61,8 +78,8 @@ final class URLSessionStreamingServiceTests: XCTestCase {
         XCTAssertEqual(events.map(\.data), ["1", "2"])
     }
 
-    func testRejectedStatusThrowsWithErrorBodyAndNeverStreamsIt() async {
-        StreamingStubProtocol.register(
+    func testRejectedStatusThrowsWithErrorBodyAndNeverStreamsIt() async throws {
+        server.register(
             .init(statusCode: 404, chunks: [Data("not here".utf8)]),
             path: "/missing"
         )
@@ -77,19 +94,19 @@ final class URLSessionStreamingServiceTests: XCTestCase {
         }
     }
 
-    func testFailureBeforeHeadIsThrown() async {
-        StreamingStubProtocol.register(.init(failBeforeHead: .notConnectedToInternet), path: "/offline")
+    func testFailureBeforeHeadIsThrown() async throws {
+        server.register(.init(failBeforeHead: true), path: "/offline")
         do {
             _ = try await makeProvider().stream(baseURL: baseURL, request: get("/offline"))
             XCTFail("Expected an error")
         } catch {
-            XCTAssertEqual((error as? URLError)?.code, .notConnectedToInternet)
+            XCTAssertNotNil(error as? URLError, "Expected a URLError, got \(error)")
         }
     }
 
     func testFailureAfterHeadTerminatesTheBodyWithTheErrorAfterTheChunks() async throws {
-        StreamingStubProtocol.register(
-            .init(chunks: [Data("a\nb\n".utf8)], failAfterChunks: .networkConnectionLost),
+        server.register(
+            .init(chunks: [Data("a\nb\n".utf8)], failAfterChunks: true),
             path: "/drop"
         )
         let response = try await makeProvider().stream(baseURL: baseURL, request: get("/drop"))
@@ -99,24 +116,24 @@ final class URLSessionStreamingServiceTests: XCTestCase {
             for try await line in response.lines() { lines.append(line) }
             XCTFail("Expected an error")
         } catch {
-            XCTAssertEqual((error as? URLError)?.code, .networkConnectionLost)
+            XCTAssertNotNil(error as? URLError, "Expected a URLError, got \(error)")
         }
         XCTAssertEqual(lines, ["a", "b"])
     }
 
     func testModifiersReachTheTransport() async throws {
-        StreamingStubProtocol.register(.init(chunks: [Data("ok".utf8)]), path: "/headers")
+        server.register(.init(chunks: [Data("ok".utf8)]), path: "/headers")
         let response = try await makeProvider().stream(baseURL: baseURL, request: get("/headers"))
         XCTAssertEqual(response.request.value(forHTTPHeaderField: "X-Test"), "1")
     }
 
     func testCancellingTheConsumerStopsTheNetworkTask() async throws {
-        StreamingStubProtocol.register(
+        server.register(
             .init(chunks: [Data("tick\n".utf8)], hold: true),
             path: "/endless"
         )
         let provider = makeProvider()
-        let baseURL = baseURL
+        let baseURL = baseURL!
         let request = get("/endless")
         let firstLine = expectation(description: "first line")
 
@@ -126,18 +143,18 @@ final class URLSessionStreamingServiceTests: XCTestCase {
         }
 
         await fulfillment(of: [firstLine], timeout: 5)
-        XCTAssertFalse(StreamingStubProtocol.didStopLoading(path: "/endless"))
+        XCTAssertFalse(server.didDisconnect(path: "/endless"))
         task.cancel()
         _ = try? await task.value
 
-        try await waitUntil { StreamingStubProtocol.didStopLoading(path: "/endless") }
-        XCTAssertTrue(StreamingStubProtocol.didStopLoading(path: "/endless"), "the URLSession task must be cancelled")
+        try await waitUntil { server.didDisconnect(path: "/endless") }
+        XCTAssertTrue(server.didDisconnect(path: "/endless"), "the connection must be closed")
     }
 
     func testCancellingBeforeTheHeadCancelsTheNetworkTask() async throws {
-        StreamingStubProtocol.register(.init(headDelay: 30), path: "/slow-head")
+        server.register(.init(headDelay: 30), path: "/slow-head")
         let provider = makeProvider()
-        let baseURL = baseURL
+        let baseURL = baseURL!
         let request = get("/slow-head")
 
         let task = Task { try await provider.stream(baseURL: baseURL, request: request) }
@@ -150,8 +167,8 @@ final class URLSessionStreamingServiceTests: XCTestCase {
         } catch {
             XCTAssertTrue(error is CancellationError, "got \(error)")
         }
-        try await waitUntil { StreamingStubProtocol.didStopLoading(path: "/slow-head") }
-        XCTAssertTrue(StreamingStubProtocol.didStopLoading(path: "/slow-head"))
+        try await waitUntil { server.didDisconnect(path: "/slow-head") }
+        XCTAssertTrue(server.didDisconnect(path: "/slow-head"))
     }
 
     private func waitUntil(timeout: TimeInterval = 5, _ condition: () -> Bool) async throws {
