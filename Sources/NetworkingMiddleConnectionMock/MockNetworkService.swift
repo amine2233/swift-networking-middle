@@ -40,6 +40,11 @@ public enum MockNetworkServiceError: Error, LocalizedError, Sendable, Equatable 
 ///   asynchronously, on resume, after the stub delay. Cancelling a resumed task delivers
 ///   URLError.cancelled.
 /// - Every request is recorded, resumed or not.
+/// - ``condition`` simulates the state of the connection (offline, timeout, latency, flaky…) and is
+///   applied *before* the stubs. A request failed by the connection never reaches a stub, so it
+///   does not consume sequential responses.
+/// - When a ``connectivity`` monitor is linked, requests fail with `URLError.notConnectedToInternet`
+///   while it reports `.unsatisfied`. This check runs before ``condition``.
 public final class MockNetworkService: NetworkService, @unchecked Sendable {
     private final class Stub {
         let matcher: MockRequestMatcher
@@ -63,17 +68,65 @@ public final class MockNetworkService: NetworkService, @unchecked Sendable {
     private let queue: DispatchQueue
     private var stubs: [Stub] = []
     private var recorded: [URLRequest] = []
+    private var currentCondition: MockConnectionCondition = .online
+    private var flakyFailuresRemaining = 0
+    private var linkedConnectivity: (any NetworkConnectivityMonitoring)?
 
     /// Creates an empty mock.
     ///
-    /// - Parameter queue: The queue on which completion handlers are called.
+    /// - Parameters:
+    ///   - queue: The queue on which completion handlers are called.
+    ///   - connectivity: An optional monitor. While it reports `.unsatisfied`, requests fail with
+    ///     `URLError.notConnectedToInternet`.
     public init(
         queue: DispatchQueue = DispatchQueue(
             label: "NetworkingMiddleConnectionMock",
             attributes: .concurrent
-        )
+        ),
+        connectivity: (any NetworkConnectivityMonitoring)? = nil
     ) {
         self.queue = queue
+        self.linkedConnectivity = connectivity
+    }
+
+    // MARK: - Connection
+
+    /// The simulated state of the connection. Defaults to `.online`.
+    ///
+    /// It can be changed at any time, from any thread, and takes effect for the next request.
+    /// Setting a `.flaky` condition restarts its failure count; once the failures are used up the
+    /// value reads `.online`.
+    public var condition: MockConnectionCondition {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return currentCondition
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            if case let .flaky(failures, _) = newValue {
+                flakyFailuresRemaining = max(0, failures)
+                currentCondition = flakyFailuresRemaining == 0 ? .online : newValue
+            } else {
+                flakyFailuresRemaining = 0
+                currentCondition = newValue
+            }
+        }
+    }
+
+    /// The monitor linked to this service, if any. Can be replaced or removed at any time.
+    public var connectivity: (any NetworkConnectivityMonitoring)? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return linkedConnectivity
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            linkedConnectivity = newValue
+        }
     }
 
     // MARK: - Stubbing
@@ -199,7 +252,7 @@ public final class MockNetworkService: NetworkService, @unchecked Sendable {
         recorded.append(request)
         lock.unlock()
 
-        let response = resolve(request)
+        let response = resolveOutcome(for: request)
 
         return MockNetworkTask(
             queue: queue,
@@ -208,6 +261,45 @@ public final class MockNetworkService: NetworkService, @unchecked Sendable {
             response: response,
             completionHandler: completionHandler
         )
+    }
+
+    /// Applies the connectivity link and the connection condition, then falls back to the stubs.
+    private func resolveOutcome(for request: URLRequest) -> MockResponse {
+        // The monitor is user code: read it outside the lock.
+        if let connectivity, connectivity.currentStatus.reachability == .unsatisfied {
+            return .failure(URLError(.notConnectedToInternet))
+        }
+
+        let (failure, latency) = evaluateCondition()
+        if let failure {
+            return .failure(URLError(failure))
+        }
+
+        var response = resolve(request)
+        response.delay += latency
+        return response
+    }
+
+    /// The error code to fail the current request with, or the latency to add to it.
+    private func evaluateCondition() -> (failure: URLError.Code?, latency: TimeInterval) {
+        lock.lock()
+        defer { lock.unlock() }
+
+        switch currentCondition {
+        case .online:
+            return (nil, 0)
+        case let .latency(seconds):
+            return (nil, max(0, seconds))
+        case .flaky(_, let code):
+            flakyFailuresRemaining -= 1
+            if flakyFailuresRemaining <= 0 {
+                flakyFailuresRemaining = 0
+                currentCondition = .online
+            }
+            return (code, 0)
+        case .offline, .timeout, .connectionLost, .dnsFailure:
+            return (currentCondition.failureCode, 0)
+        }
     }
 
     private func resolve(_ request: URLRequest) -> MockResponse {
