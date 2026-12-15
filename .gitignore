@@ -13,3 +13,8 @@ public
 /.swiftpm
 *.doccarchive
 *.log
+
+# Examples package (separate SwiftPM package)
+Examples/.build
+Examples/.swiftpm
+Examples/Package.resolved
