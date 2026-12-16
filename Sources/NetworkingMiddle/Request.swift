@@ -69,6 +69,14 @@ public protocol Request: Sendable {
     var body: (any RequestBody)? { get }
     /// The headers parameter
     var headers: [String: String] { get }
+    /// The timeout interval of the request, in seconds. `nil` keeps the `URLSession` default (60s).
+    ///
+    /// Provided with a default implementation returning `nil`, existing conformers are unaffected.
+    var timeoutInterval: TimeInterval? { get }
+}
+
+extension Request {
+    public var timeoutInterval: TimeInterval? { nil }
 }
 
 /// A factory enum for creating `Request` instances with various parameters.
@@ -81,20 +89,23 @@ public enum RequestFactory: Sendable {
     ///   - parameters: The query parameters to be applied to the request.
     ///   - body: The body parameters to be applied to the request.
     ///   - headers: A dictionary of headers to be applied to the request.
+    ///   - timeoutInterval: The timeout of the request in seconds, `nil` for the session default.
     /// - Returns: A `Request` instance.
     public static func create(
         path: String,
         method: HTTPMethod,
         parameters: RequestParameters? = nil,
         body: RequestBody? = nil,
-        headers: [String: String] = [:]
+        headers: [String: String] = [:],
+        timeoutInterval: TimeInterval? = nil
     ) -> Request {
         RequestBuilder(
             path: path,
             method: method,
             parameters: parameters,
             body: body,
-            headers: headers
+            headers: headers,
+            timeoutInterval: timeoutInterval
         )
     }
 }
@@ -113,6 +124,9 @@ extension Request {
 
         var urlRequest = URLRequest(url: url)
         urlRequest.httpMethod = method.rawValue
+        if let timeoutInterval {
+            urlRequest.timeoutInterval = timeoutInterval
+        }
         headers.forEach { urlRequest.addValue($1, forHTTPHeaderField: $0) }
 
         if let parameters {
@@ -172,7 +186,23 @@ extension Request {
             method: method,
             parameters: parameters,
             body: body,
-            headers: headers
+            headers: headers,
+            timeoutInterval: timeoutInterval
+        )
+    }
+
+    /// Returns a new request with a timeout interval.
+    ///
+    /// - Parameter seconds: The timeout in seconds, or `nil` to use the session default.
+    /// - Returns: A modified request with the updated timeout.
+    public func timeout(_ seconds: TimeInterval?) -> any Request {
+        RequestBuilder(
+            path: path,
+            method: method,
+            parameters: parameters,
+            body: body,
+            headers: headers,
+            timeoutInterval: seconds
         )
     }
 
@@ -201,6 +231,8 @@ struct RequestBuilder: Request {
     let body: RequestBody?
     /// The headers parameters
     let headers: [String: String]
+    /// The timeout interval
+    let timeoutInterval: TimeInterval?
 
     /// Create a new Request
     init(
@@ -208,8 +240,10 @@ struct RequestBuilder: Request {
         method: HTTPMethod,
         parameters: RequestParameters? = nil,
         body: RequestBody? = nil,
-        headers: [String: String] = [:]
+        headers: [String: String] = [:],
+        timeoutInterval: TimeInterval? = nil
     ) {
+        self.timeoutInterval = timeoutInterval
         self.path = path
         self.method = method
         self.parameters = parameters
@@ -238,6 +272,9 @@ public struct AnyRequest: Request, Sendable {
     /// HTTP headers to include in the request.
     public let headers: [String: String]
 
+    /// The timeout interval of the request, in seconds.
+    public let timeoutInterval: TimeInterval?
+
     /// Creates an `AnyRequest` by wrapping another request.
     ///
     /// - Parameter request: A concrete type conforming to the `Request` protocol.
@@ -247,6 +284,7 @@ public struct AnyRequest: Request, Sendable {
         self.parameters = request.parameters
         self.body = request.body
         self.headers = request.headers
+        self.timeoutInterval = request.timeoutInterval
     }
 
     /// Creates an `AnyRequest` by lazily evaluating a closure that returns a `Request`.
