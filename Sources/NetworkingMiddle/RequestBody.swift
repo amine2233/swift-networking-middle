@@ -122,6 +122,21 @@ struct JSONBodyRequest: RequestBody {
         var request = urlRequest
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
+        // On Darwin, `JSONSerialization` raises an Objective-C `NSInvalidArgumentException` for objects it
+        // cannot encode (Date, NaN, custom types…), which Swift cannot catch and crashes the process.
+        // Validate first so every platform gets the same catchable error.
+        guard JSONSerialization.isValidJSONObject(json) else {
+            throw APIError.requestParameters(
+                EncodingError.invalidValue(
+                    json,
+                    EncodingError.Context(
+                        codingPath: [],
+                        debugDescription: "The JSON body contains a value JSONSerialization cannot encode."
+                    )
+                )
+            )
+        }
+
         do {
             let data = try JSONSerialization.data(withJSONObject: json, options: [])
             request.httpBody = data
